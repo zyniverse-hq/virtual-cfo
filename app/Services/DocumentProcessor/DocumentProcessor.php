@@ -497,6 +497,7 @@ class DocumentProcessor
 
             $imported = 0;
             $negativeSide = $this->negativeAmountSide($file);
+            $plusMarksCredits = $this->amountParser->marksCreditsWithPlus(array_column($transactions, 'amount'));
 
             foreach ($transactions as $row) {
                 try {
@@ -516,6 +517,7 @@ class DocumentProcessor
                     $row['credit'] ?? null,
                     $row['amount'] ?? null,
                     negativeSide: $negativeSide,
+                    plusMarksCredits: $plusMarksCredits,
                 );
 
                 if ($debit === null && $credit === null) {

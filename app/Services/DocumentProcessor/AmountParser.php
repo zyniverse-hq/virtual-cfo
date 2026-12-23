@@ -14,7 +14,10 @@ class AmountParser
 
     public const string CREDIT = 'credit';
 
-    private const string CURRENCY = '(?:(?:₹|Rs\.?|INR|\$)\s*)?';
+    /**
+     * Includes a lone "C", which is how the "₹" of some PDFs (HDFC cards) is extracted.
+     */
+    private const string CURRENCY = '(?:(?:₹|Rs\.?|INR|\$|C)\s*)?';
 
     private const string NUMBER = '(?<!\d)\d{1,3}(?:[ ,]\d{3})+(?!\d)(?:\.\d+)?|\d[\d,]*(?:\.\d+)?|\.\d+';
 
@@ -60,6 +63,11 @@ class AmountParser
      * A sign never moves a column value, so a PDF row and a CSV row with the same data
      * land on the same side.
      *
+     * The exception is $plusMarksCredits, for a PDF statement that prints "+" on credits and
+     * nothing on charges (see marksCreditsWithPlus). Its columns are only the AI parser's
+     * reading of that sign, so the printed amount decides whenever it is the same figure.
+     * It also decides when both columns repeat that figure.
+     *
      * When both columns are empty, the single amount is split by the indicator column,
      * then by its own marker or sign, defaulting to debit. A "+" means credit. A "-" means
      * $negativeSide: money out (debit) on a bank account, but a payment or refund that
@@ -74,12 +82,19 @@ class AmountParser
         mixed $amount = null,
         mixed $indicator = null,
         string $negativeSide = self::DEBIT,
+        bool $plusMarksCredits = false,
     ): array {
         $single = $this->parseNonZero($amount);
         $columns = array_filter(array_map($this->parseNonZero(...), [self::DEBIT => $debit, self::CREDIT => $credit]));
 
+        $matching = $this->columnsMatching($columns, $single);
+
+        if (count($matching) === 2 || ($plusMarksCredits && $matching !== [])) {
+            $columns = [];
+        }
+
         if (count($columns) === 2) {
-            $columns = $this->dropPlaceholderColumn($columns, $single);
+            $columns = $this->dropPlaceholderColumn($columns, $matching);
         }
 
         if (count($columns) === 2) {
@@ -91,9 +106,9 @@ class AmountParser
         if (count($columns) === 1) {
             $column = array_key_first($columns);
             $value = $columns[$column]['amount'];
-            $sameAmount = $single !== null && (float) $single['amount'] === (float) $value;
+            $marker = $columns[$column]['marker'] ?? ($matching === [] ? null : $single['marker']);
 
-            $resolved[$columns[$column]['marker'] ?? ($sameAmount ? $single['marker'] : null) ?? $column] = $value;
+            $resolved[$marker ?? $column] = $value;
 
             return $resolved;
         }
@@ -103,6 +118,16 @@ class AmountParser
         }
 
         return $resolved;
+    }
+
+    /**
+     * Whether a statement marks its credits with a "+", which makes an unmarked amount a charge.
+     *
+     * @param  array<int, mixed>  $amounts  the single amounts of every row, as printed
+     */
+    public function marksCreditsWithPlus(array $amounts): bool
+    {
+        return array_any($amounts, fn (mixed $amount): bool => ($this->parse($amount)['sign'] ?? null) === '+');
     }
 
     /**
@@ -158,19 +183,31 @@ class AmountParser
     }
 
     /**
-     * With both columns filled, one is a placeholder such as "-1": keep the column that
-     * matches the single amount, otherwise the one that is not negative.
+     * The columns holding the same figure as the single amount.
      *
      * @param  array<string, ParsedAmount>  $columns
      * @param  ParsedAmount|null  $single
      * @return array<string, ParsedAmount>
      */
-    private function dropPlaceholderColumn(array $columns, ?array $single): array
+    private function columnsMatching(array $columns, ?array $single): array
     {
-        $matching = $single !== null
-            ? array_filter($columns, fn (array $parsed): bool => (float) $parsed['amount'] === (float) $single['amount'])
-            : [];
+        if ($single === null) {
+            return [];
+        }
 
+        return array_filter($columns, fn (array $parsed): bool => (float) $parsed['amount'] === (float) $single['amount']);
+    }
+
+    /**
+     * With both columns filled, one is a placeholder such as "-1": keep the column that
+     * matches the single amount, otherwise the one that is not negative.
+     *
+     * @param  array<string, ParsedAmount>  $columns
+     * @param  array<string, ParsedAmount>  $matching
+     * @return array<string, ParsedAmount>
+     */
+    private function dropPlaceholderColumn(array $columns, array $matching): array
+    {
         if (count($matching) === 1) {
             return $matching;
         }

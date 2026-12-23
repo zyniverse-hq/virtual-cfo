@@ -26,6 +26,7 @@ describe('AmountParser::parse()', function () {
         'trailing minus' => ['750.00-', '750.00', '-', null],
         'leading plus' => ['+750.00', '750.00', '+', null],
         'plus separated by rupee symbol' => ['+ ₹ 1,104.00', '1104.00', '+', null],
+        'plus separated by a rupee extracted as C' => ['+ C 445.00', '445.00', '+', null],
         'brackets' => ['(1,000.00)', '1000.00', '-', null],
         'Cr suffix' => ['9,148.42 CR', '9148.42', null, 'credit'],
         'Cr. suffix with dot' => ['500.00 Cr.', '500.00', null, 'credit'],
@@ -166,6 +167,30 @@ describe('AmountParser::resolve()', function () {
     it('moves a column amount to the side named by the marker on the verbatim amount for the same value', function () {
         expect($this->parser->resolve(9148.42, null, '9,148.42 CR'))->toBe(['debit' => null, 'credit' => '9148.42'])
             ->and($this->parser->resolve(500, null, '500.00'))->toBe(['debit' => '500', 'credit' => null]);
+    });
+
+    it('books an amount repeated in both columns once, on the side the single amount names', function (string $amount, string $side) {
+        $expected = ['debit' => null, 'credit' => null];
+        $expected[$side] = '1104.00';
+
+        expect($this->parser->resolve(1104, 1104, $amount, negativeSide: AmountParser::CREDIT))->toBe($expected);
+    })->with([
+        'plus' => ['+ ₹ 1,104.00', 'credit'],
+        'Cr marker' => ['1,104.00 Cr', 'credit'],
+        'no sign' => ['₹ 1,104.00', 'debit'],
+    ]);
+
+    it('lets the single amount beat the column when the statement marks credits with a plus', function () {
+        $resolve = fn (mixed $debit, mixed $credit, ?string $amount) => $this->parser->resolve($debit, $credit, $amount, negativeSide: AmountParser::CREDIT, plusMarksCredits: true);
+
+        expect($resolve(1104, null, '+ ₹ 1,104.00'))->toBe(['debit' => null, 'credit' => '1104.00'])
+            ->and($resolve(null, 1950, '₹ 1,950.00'))->toBe(['debit' => '1950.00', 'credit' => null])
+            ->and($resolve(null, 500, '500.00 Cr'))->toBe(['debit' => null, 'credit' => '500.00']);
+    });
+
+    it('keeps the column when the single amount is missing or is another figure such as reward points', function () {
+        expect($this->parser->resolve(2274, null, '+ 55', plusMarksCredits: true))->toBe(['debit' => '2274', 'credit' => null])
+            ->and($this->parser->resolve(null, 500, null, plusMarksCredits: true))->toBe(['debit' => null, 'credit' => '500']);
     });
 
     it('ignores a trailing standalone C or D that is not the end of the text', function () {

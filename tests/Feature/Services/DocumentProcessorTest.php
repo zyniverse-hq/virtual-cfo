@@ -1657,9 +1657,46 @@ describe('DocumentProcessor', function () {
                 ->and($transactions['BOBS BAR']->debit)->toBe('2274.00')
                 ->and($transactions['PLACEHOLDER CREDIT']->debit)->toBe('544.00')
                 ->and($transactions['PLACEHOLDER CREDIT']->credit)->toBeNull()
-                ->and($transactions['CHARGE PUT IN CREDIT']->credit)->toBe('1950')
-                ->and($transactions['CHARGE PUT IN CREDIT']->debit)->toBeNull();
+                ->and($transactions['CHARGE PUT IN CREDIT']->debit)->toBe('1950.00')
+                ->and($transactions['CHARGE PUT IN CREDIT']->credit)->toBeNull();
         });
+
+        it('books plus-marked rows as credits and unmarked rows as debits whichever column the parser filled', function (array $refund, array $charge) {
+            Storage::put('statements/regalia.pdf', 'fake-pdf-content');
+
+            StatementParser::fake([
+                [
+                    'bank_name' => 'HDFC Bank',
+                    'card_variant' => 'Regalia Gold',
+                    'statement_period' => '14/09/2026 - 13/10/2026',
+                    'transactions' => [
+                        ['date' => '17/09/2026', 'description' => 'REFUND', 'amount' => '+ ₹ 1,104.00', ...$refund],
+                        ['date' => '18/09/2026', 'description' => 'CHARGE', 'amount' => '₹ 2,274.00', ...$charge],
+                    ],
+                ],
+            ]);
+
+            $file = ImportedFile::factory()->creditCard()->create([
+                'file_path' => 'statements/regalia.pdf',
+                'original_filename' => 'regalia.pdf',
+                'status' => ImportStatus::Pending,
+            ]);
+
+            $this->processor->process($file);
+
+            $transactions = Transaction::where('imported_file_id', $file->id)->get()->keyBy('description');
+
+            expect($transactions['REFUND']->credit)->toBe('1104.00')
+                ->and($transactions['REFUND']->debit)->toBeNull()
+                ->and($transactions['CHARGE']->debit)->toBe('2274.00')
+                ->and($transactions['CHARGE']->credit)->toBeNull();
+        })->with([
+            'correct columns' => [['debit' => null, 'credit' => 1104], ['debit' => 2274, 'credit' => null]],
+            'everything in debit' => [['debit' => 1104, 'credit' => null], ['debit' => 2274, 'credit' => null]],
+            'everything in credit' => [['debit' => null, 'credit' => 1104], ['debit' => null, 'credit' => 2274]],
+            'both columns filled' => [['debit' => 1104, 'credit' => 1104], ['debit' => 2274, 'credit' => 2274]],
+            'no columns filled' => [['debit' => null, 'credit' => null], ['debit' => null, 'credit' => null]],
+        ]);
 
         it('trusts the credit column for an unsigned card payment', function () {
             Storage::put('statements/cc_payment.pdf', 'fake-pdf-content');
@@ -1745,7 +1782,7 @@ describe('DocumentProcessor', function () {
 
             $this->processor->process($file);
 
-            $dates = Transaction::where('imported_file_id', $file->id)->get()
+            $dates = Transaction::where('imported_file_id', $file->id)->orderBy('id')->get()
                 ->mapWithKeys(fn (Transaction $t) => [$t->description => $t->date->toDateString()]);
 
             expect($dates->all())->toBe([
@@ -1777,7 +1814,7 @@ describe('DocumentProcessor', function () {
 
             $this->processor->process($file);
 
-            $dates = Transaction::where('imported_file_id', $file->id)->get()
+            $dates = Transaction::where('imported_file_id', $file->id)->orderBy('id')->get()
                 ->mapWithKeys(fn (Transaction $t) => [$t->description => $t->date->toDateString()]);
 
             expect($dates->all())->toBe([
