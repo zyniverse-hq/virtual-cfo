@@ -67,9 +67,15 @@ describe('TransactionResource', function () {
         ]);
         Transaction::factory()->for($file, 'importedFile')->create();
 
-        livewire(ListTransactions::class)
-            ->assertSee('HDFC Regalia Jan 2025')
-            ->assertDontSee('hdfc_cc_jan25.pdf');
+        $filter = livewire(ListTransactions::class)
+            ->assertTableFilterExists('imported_file_id')
+            ->instance()
+            ->getTable()
+            ->getFilter('imported_file_id');
+
+        expect($filter->getFormField()->getOptionsForJs())->toBe([
+            ['label' => 'HDFC Regalia Jan 2025', 'value' => (string) $file->id, 'isDisabled' => false],
+        ]);
     });
 
     it('uses Transaction model', function () {
