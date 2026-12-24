@@ -16,6 +16,9 @@
         "symfony/http-client": "^8.0",
         "symfony/mailgun-mailer": "^8.0"
     },
+    "replace": {
+        "openspout/openspout": "*"
+    },
     "require-dev": {
         "fakerphp/faker": "^1.23",
         "larastan/larastan": "^3",
@@ -75,7 +78,6 @@
         "policy": {
             "advisories": {
                 "ignore-id": {
-                    "PKSA-fzw3-cjhk-3239": "openspout 4.x reader memory exhaustion: Filament requires ^4.23 and the fix is only in 5.x. Neither the app nor Filament uses the readers. Remove once Filament supports openspout 5.",
                     "PKSA-q4kk-fdbg-szk2": "laravel/ai remote attachment size limit: the app only attaches files from storage. Remove when laravel/ai is upgraded."
                 }
             }
