@@ -6,6 +6,7 @@ use App\Ai\Middleware\AuditLlmCalls;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\Provider;
+use Laravel\Ai\Attributes\Strict;
 use Laravel\Ai\Attributes\Temperature;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Contracts\Agent;
@@ -15,6 +16,7 @@ use Laravel\Ai\Promptable;
 use Stringable;
 
 #[Provider('openrouter')]
+#[Strict]
 #[MaxTokens(4096)]
 #[Temperature(0.2)]
 #[Timeout(120)]
@@ -30,7 +32,7 @@ class HeadMatcher implements Agent, HasMiddleware, HasStructuredOutput
     public function middleware(): array
     {
         return [
-            new AuditLlmCalls,
+            new AuditLlmCalls(self::class),
         ];
     }
 
