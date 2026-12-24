@@ -3,27 +3,33 @@
 namespace App\Ai\Middleware;
 
 use Closure;
-use Laravel\Ai\Prompts\AgentPrompt;
-use Laravel\Ai\Responses\AgentResponse;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Gateway\StepResponse;
+use Laravel\Ai\Gateway\StepResult;
+use Laravel\Ai\PendingStep;
 
 class AuditLlmCalls
 {
     /**
-     * Handle the incoming agent prompt and log metadata.
+     * @param  class-string<Agent>  $agent  the agent being audited, which a generation step does not carry
      */
-    public function handle(AgentPrompt $prompt, Closure $next): AgentResponse
+    public function __construct(private readonly string $agent) {}
+
+    /**
+     * Log metadata for each call to the model. An agent without tools makes one call per prompt.
+     *
+     * @param  Closure(PendingStep): StepResult  $next
+     */
+    public function handle(PendingStep $step, Closure $next): StepResult
     {
         $startTime = hrtime(true);
 
         try {
-            /** @var AgentResponse $response */
-            $response = $next($prompt);
-
-            $this->logCall($prompt, $startTime, 'success', $response);
-
-            return $response;
+            return $next($step)->then(
+                fn (StepResponse $response) => $this->logCall($step, $startTime, 'success', $response)
+            );
         } catch (\Throwable $e) {
-            $this->logCall($prompt, $startTime, 'error', error: $e->getMessage());
+            $this->logCall($step, $startTime, 'error', error: $e->getMessage());
 
             throw $e;
         }
@@ -33,20 +39,20 @@ class AuditLlmCalls
      * Log LLM call metadata (never prompt/response content).
      */
     protected function logCall(
-        AgentPrompt $prompt,
+        PendingStep $step,
         int $startTime,
         string $status,
-        ?AgentResponse $response = null,
+        ?StepResponse $response = null,
         ?string $error = null,
     ): void {
         $durationMs = (int) ((hrtime(true) - $startTime) / 1_000_000);
 
         $properties = [
-            'agent' => class_basename($prompt->agent),
-            'model' => $prompt->model,
-            'provider' => $response?->meta->provider ?? 'unknown',
-            'prompt_tokens' => $response?->usage->promptTokens ?? 0,
-            'completion_tokens' => $response?->usage->completionTokens ?? 0,
+            'agent' => class_basename($this->agent),
+            'model' => $step->model,
+            'provider' => $response->meta->provider ?? $step->provider,
+            'prompt_tokens' => $response->usage->inputTokens ?? 0,
+            'completion_tokens' => $response->usage->outputTokens ?? 0,
             'duration_ms' => $durationMs,
             'status' => $status,
         ];
