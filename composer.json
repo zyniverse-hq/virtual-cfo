@@ -16,6 +16,9 @@
         "symfony/http-client": "^8.0",
         "symfony/mailgun-mailer": "^8.0"
     },
+    "replace": {
+        "openspout/openspout": "*"
+    },
     "require-dev": {
         "fakerphp/faker": "^1.23",
         "larastan/larastan": "^3",
@@ -71,6 +74,13 @@
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
+        },
+        "policy": {
+            "advisories": {
+                "ignore-id": {
+                    "PKSA-q4kk-fdbg-szk2": "laravel/ai remote attachment size limit: the app only attaches files from storage. Remove when laravel/ai is upgraded."
+                }
+            }
         }
     },
     "minimum-stability": "stable",
